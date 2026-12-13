@@ -668,7 +668,7 @@ export class Renderer {
           y: c.y - 16,
           label: `SOS ${c.name}`,
           color: '#38bdf8',
-          maxDist: 18 * TILE_SIZE,
+          maxDist: 26 * TILE_SIZE,
         });
       }
     }
@@ -680,7 +680,7 @@ export class Renderer {
           y: loot.y - 10,
           label: 'CACHE',
           color: '#fbbf24',
-          maxDist: 14 * TILE_SIZE,
+          maxDist: 16 * TILE_SIZE,
         });
       }
     }

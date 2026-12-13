@@ -55,8 +55,8 @@ export class Player {
   maxDepthMeters = 0;
 
   constructor(world: World) {
-    this.x = 60.5 * TILE_SIZE;
-    this.y = (world.surfaceY + 4) * TILE_SIZE;
+    this.x = (world.startTx + 0.5) * TILE_SIZE;
+    this.y = world.startFloorTy * TILE_SIZE;
   }
 
   getBestDigPower(): number {

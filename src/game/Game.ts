@@ -129,10 +129,17 @@ export class Game {
     this.nightAlerted = false;
     this.toasts = [];
 
-    // Seed 5 initial surface patrollers away from center hatch (x=60)
-    const initialXs = [18, 34, 80, 96, 110];
-    for (const tx of initialXs) {
-      this.zombies.push(new Zombie('walker', (tx + 0.5) * TILE_SIZE, SURFACE_Y * TILE_SIZE, 1));
+    // Seed 5 initial surface patrollers randomly away from starting hatch
+    const initialXs: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const tx = 6 + Math.floor(Math.random() * (WORLD_W - 12));
+        if (Math.abs(tx - this.world.startTx) < 12) continue;
+        if (initialXs.some((x) => Math.abs(x - tx) < 8)) continue;
+        initialXs.push(tx);
+        this.zombies.push(new Zombie('walker', (tx + 0.5) * TILE_SIZE, SURFACE_Y * TILE_SIZE, 1));
+        break;
+      }
     }
 
     this.centerCameraImmediate();
@@ -434,7 +441,7 @@ export class Game {
       this.extractionActive = true;
       this.extractionProgress = 0;
       AudioSFX.playRescue();
-      this.addToast('DAY 7 EXTRACTION! Reach the Helipad on the right!', '#4ade80');
+      this.addToast('DAY 7 EXTRACTION! Follow the green EXTRACT beacon to the Helipad!', '#4ade80');
     }
   }
 

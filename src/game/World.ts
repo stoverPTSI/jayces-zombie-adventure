@@ -22,7 +22,9 @@ export class World {
   readonly lootSpots: LootSpot[] = [];
   readonly chambers: SurvivorChamber[] = [];
   readonly landmarks: SurfaceLandmark[] = [];
-  readonly helipadTx = 86;
+  startTx!: number;
+  startFloorTy!: number;
+  helipadTx!: number;
 
   constructor() {
     this.tiles = Array.from({ length: WORLD_H }, () => Array<TileType>(WORLD_W).fill(TileType.SKY));
@@ -125,7 +127,12 @@ export class World {
   }
 
   private generate(): void {
-    // 1. Base strata
+    // 1. Base strata with randomized geological noise
+    const phase1 = Math.random() * Math.PI * 2;
+    const phase2 = Math.random() * Math.PI * 2;
+    const dirtBase = this.randInt(7, 9);
+    const clayBase = this.randInt(18, 21);
+
     for (let y = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++) {
         if (y < this.surfaceY) {
@@ -136,97 +143,170 @@ export class World {
           this.light[y][x] = 2;
         } else if (y === this.height - 1 || x === 0 || x === this.width - 1) {
           this.setTile(x, y, TileType.BEDROCK);
-        } else if (y <= this.surfaceY + 8) {
+        } else if (y <= this.surfaceY + dirtBase - 2) {
           this.setTile(x, y, TileType.DIRT);
-        } else if (y <= this.surfaceY + 19) {
-          // Slightly organic transition
-          const noise = Math.sin(x * 0.35) * 1.4;
-          this.setTile(x, y, y + noise <= this.surfaceY + 9 ? TileType.DIRT : TileType.CLAY);
+        } else if (y <= this.surfaceY + clayBase - 1) {
+          const noise = Math.sin(x * 0.35 + phase1) * 1.6;
+          this.setTile(x, y, y + noise <= this.surfaceY + dirtBase ? TileType.DIRT : TileType.CLAY);
         } else {
-          const noise = Math.cos(x * 0.25) * 1.5;
-          this.setTile(x, y, y + noise <= this.surfaceY + 20 ? TileType.CLAY : TileType.ROCK);
+          const noise = Math.cos(x * 0.25 + phase2) * 1.7;
+          this.setTile(x, y, y + noise <= this.surfaceY + clayBase ? TileType.CLAY : TileType.ROCK);
         }
       }
     }
 
-    // 2. Starter surface hatch & cozy dugout at center (x = 60)
-    const cx = 60;
-    this.setTile(cx, this.surfaceY, TileType.HATCH_CLOSED);
-    this.setTile(cx, this.surfaceY + 1, TileType.TUNNEL);
-    for (let dx = -2; dx <= 2; dx++) {
-      this.setTile(cx + dx, this.surfaceY + 2, TileType.TUNNEL);
-      this.setTile(cx + dx, this.surfaceY + 3, TileType.TUNNEL);
+    // 2. Randomized starter surface hatch & dugout
+    this.startTx = this.randInt(16, this.width - 17);
+    const shaftDepth = this.randInt(1, 2);
+    const leftSpan = this.randInt(1, 3);
+    const rightSpan = this.randInt(1, 3);
+
+    this.setTile(this.startTx, this.surfaceY, TileType.HATCH_CLOSED);
+    for (let dy = 1; dy <= shaftDepth; dy++) {
+      this.setTile(this.startTx, this.surfaceY + dy, TileType.TUNNEL);
+    }
+    for (let dx = -leftSpan; dx <= rightSpan; dx++) {
+      const tx = Math.max(2, Math.min(this.width - 3, this.startTx + dx));
+      this.setTile(tx, this.surfaceY + shaftDepth + 1, TileType.TUNNEL);
+      this.setTile(tx, this.surfaceY + shaftDepth + 2, TileType.TUNNEL);
+    }
+    this.startFloorTy = this.surfaceY + shaftDepth + 3;
+
+    // 3. Randomized Extraction Helipad (at least 26 tiles from start)
+    const helipadCandidates: number[] = [];
+    for (let tx = 10; tx <= this.width - 11; tx++) {
+      if (Math.abs(tx - this.startTx) >= 26) {
+        helipadCandidates.push(tx);
+      }
+    }
+    this.helipadTx = helipadCandidates[this.randInt(0, helipadCandidates.length - 1)];
+    this.landmarks.push({ tx: this.helipadTx - 2, kind: 'helipad', widthTiles: 5 });
+
+    // Randomized surface landmarks
+    const landmarkPool: Array<{ kind: 'house' | 'car' | 'tree' | 'lamp'; widthTiles: number }> = [
+      { kind: 'house', widthTiles: 5 },
+      { kind: 'house', widthTiles: 5 },
+      { kind: 'car', widthTiles: 3 },
+      { kind: 'car', widthTiles: 3 },
+      { kind: 'tree', widthTiles: 2 },
+      { kind: 'tree', widthTiles: 2 },
+      { kind: 'lamp', widthTiles: 1 },
+      { kind: 'lamp', widthTiles: 1 },
+      { kind: 'tree', widthTiles: 2 },
+    ];
+    for (const spec of landmarkPool) {
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const tx = this.randInt(4, this.width - 10);
+        const endTx = tx + spec.widthTiles - 1;
+        const nearStart = tx <= this.startTx + 4 && endTx >= this.startTx - 4;
+        const nearPad = tx <= this.helipadTx + 5 && endTx >= this.helipadTx - 5;
+        const overlaps = this.landmarks.some(
+          (lm) => tx <= lm.tx + lm.widthTiles + 1 && endTx >= lm.tx - 2,
+        );
+        if (!nearStart && !nearPad && !overlaps) {
+          this.landmarks.push({ tx, kind: spec.kind, widthTiles: spec.widthTiles });
+          break;
+        }
+      }
     }
 
-    // 3. Surface landmarks (avoid blocking starter hatch x=60 and helipad x=84..89)
-    this.landmarks.push({ tx: 16, kind: 'house', widthTiles: 5 });
-    this.landmarks.push({ tx: 30, kind: 'car', widthTiles: 3 });
-    this.landmarks.push({ tx: 42, kind: 'tree', widthTiles: 2 });
-    this.landmarks.push({ tx: 52, kind: 'lamp', widthTiles: 1 });
-    this.landmarks.push({ tx: 68, kind: 'lamp', widthTiles: 1 });
-    this.landmarks.push({ tx: 73, kind: 'house', widthTiles: 5 });
-    this.landmarks.push({ tx: this.helipadTx - 2, kind: 'helipad', widthTiles: 5 });
-    this.landmarks.push({ tx: 100, kind: 'car', widthTiles: 3 });
-    this.landmarks.push({ tx: 109, kind: 'tree', widthTiles: 2 });
+    // 4. Randomized surface supply crates
+    const crateCount = this.randInt(9, 11);
+    const crateXs: number[] = [];
+    for (let i = 0; i < crateCount; i++) {
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const tx = this.randInt(6, this.width - 7);
+        if (Math.abs(tx - this.startTx) < 6) continue;
+        if (crateXs.some((cx) => Math.abs(cx - tx) < 7)) continue;
+        crateXs.push(tx);
+        this.lootSpots.push({
+          id: `surface_${i}`,
+          x: (tx + 0.5) * TILE_SIZE,
+          y: this.surfaceY * TILE_SIZE,
+          kind: 'surface_crate',
+          opened: false,
+        });
+        break;
+      }
+    }
 
-    // 4. Surface supply crates (initial loot runs)
-    const crateXs = [14, 24, 35, 47, 74, 82, 95, 105, 113];
-    crateXs.forEach((tx, idx) => {
-      this.lootSpots.push({
-        id: `surface_${idx}`,
-        x: (tx + 0.5) * TILE_SIZE,
-        y: this.surfaceY * TILE_SIZE,
-        kind: 'surface_crate',
-        opened: false,
-      });
+    // 5. Fully randomized Survivor Chambers: Shane, Dad, Jim (shuffled depths & positions)
+    const companions = this.shuffle<CompanionId>(['shane', 'dad', 'jim']);
+    const depthBands: Array<[number, number]> = [
+      [this.surfaceY + 5, this.surfaceY + 10],
+      [this.surfaceY + 12, this.surfaceY + 19],
+      [this.surfaceY + 21, this.surfaceY + 29],
+    ];
+
+    companions.forEach((compId, idx) => {
+      const [minTy, maxTy] = depthBands[idx];
+      let chosen: { tx: number; ty: number } | null = null;
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const tx = this.randInt(6, this.width - 7);
+        const ty = this.randInt(minTy, maxTy);
+        const distStart = Math.hypot(tx - this.startTx, ty - (this.startFloorTy - 1));
+        if (distStart < 12) continue;
+        const minSpacing = attempt < 70 ? 18 : 10;
+        const tooClose = this.chambers.some((c) => Math.hypot(c.tx - tx, c.ty - ty) < minSpacing);
+        if (!tooClose) {
+          chosen = { tx, ty };
+          break;
+        }
+      }
+      if (!chosen) {
+        chosen = {
+          tx: this.randInt(6, this.width - 7),
+          ty: this.randInt(minTy, maxTy),
+        };
+      }
+      this.carveChamber(compId, chosen.tx, chosen.ty);
     });
 
-    // 5. Three Survivor Chambers: Shane, Dad, Jim
-    const shaneTx = this.randInt(38, 49);
-    const shaneTy = this.randInt(this.surfaceY + 6, this.surfaceY + 9);
-    this.carveChamber('shane', shaneTx, shaneTy);
+    // 6. Fully randomized Buried Weapon Caches across strata
+    const firstEarly: WeaponId = Math.random() < 0.5 ? 'axe' : 'pistol';
+    const secondEarly: WeaponId = firstEarly === 'axe' ? 'pistol' : 'axe';
+    const bonusShallow: WeaponId = Math.random() < 0.5 ? 'axe' : 'sword';
+    const bonusMid: WeaponId = Math.random() < 0.5 ? 'sword' : 'shotgun';
 
-    const dadTx = this.randInt(70, 86);
-    const dadTy = this.randInt(this.surfaceY + 13, this.surfaceY + 17);
-    this.carveChamber('dad', dadTx, dadTy);
+    // Early cache 10..22 tiles left or right of startTx
+    const leftPossible = this.startTx - 22 >= 6;
+    const rightPossible = this.startTx + 22 <= this.width - 8;
+    const goLeft = leftPossible && rightPossible ? Math.random() < 0.5 : leftPossible;
+    const earlyMinX = goLeft ? Math.max(6, this.startTx - 22) : Math.min(this.width - 8, this.startTx + 10);
+    const earlyMaxX = goLeft ? Math.max(6, this.startTx - 10) : Math.min(this.width - 8, this.startTx + 22);
 
-    const jimTx = this.randInt(25, 45);
-    const jimTy = this.randInt(this.surfaceY + 21, this.surfaceY + 25);
-    this.carveChamber('jim', jimTx, jimTy);
-
-    // 6. Buried weapon caches across strata
     const cacheSpecs: Array<{
       txRange: [number, number];
       tyRange: [number, number];
       weapon: WeaponId;
     }> = [
-      // Topsoil: Fire Axe & Pistol
-      { txRange: [50, 56], tyRange: [this.surfaceY + 4, this.surfaceY + 7], weapon: 'axe' },
-      { txRange: [65, 76], tyRange: [this.surfaceY + 5, this.surfaceY + 8], weapon: 'pistol' },
-      { txRange: [18, 32], tyRange: [this.surfaceY + 5, this.surfaceY + 8], weapon: 'axe' },
-      // Clay: Katana & Shotgun + duplicate pistol
-      { txRange: [44, 58], tyRange: [this.surfaceY + 11, this.surfaceY + 15], weapon: 'sword' },
-      { txRange: [62, 74], tyRange: [this.surfaceY + 12, this.surfaceY + 17], weapon: 'shotgun' },
-      { txRange: [20, 36], tyRange: [this.surfaceY + 12, this.surfaceY + 17], weapon: 'pistol' },
-      { txRange: [88, 106], tyRange: [this.surfaceY + 11, this.surfaceY + 16], weapon: 'sword' },
-      // Deep Rock: Assault Rifle & spare high-tier weapons for squad scaling
-      { txRange: [50, 68], tyRange: [this.surfaceY + 21, this.surfaceY + 26], weapon: 'rifle' },
-      { txRange: [75, 96], tyRange: [this.surfaceY + 22, this.surfaceY + 28], weapon: 'shotgun' },
-      { txRange: [16, 36], tyRange: [this.surfaceY + 24, this.surfaceY + 30], weapon: 'rifle' },
-      { txRange: [48, 74], tyRange: [this.surfaceY + 28, this.surfaceY + 32], weapon: 'rifle' },
+      // Near-start early cache
+      { txRange: [earlyMinX, earlyMaxX], tyRange: [this.surfaceY + 4, this.surfaceY + 8], weapon: firstEarly },
+      // Remaining Shallow caches
+      { txRange: [6, this.width - 8], tyRange: [this.surfaceY + 4, this.surfaceY + 9], weapon: secondEarly },
+      { txRange: [6, this.width - 8], tyRange: [this.surfaceY + 4, this.surfaceY + 9], weapon: bonusShallow },
+      // Mid (Clay) caches
+      { txRange: [6, this.width - 8], tyRange: [this.surfaceY + 10, this.surfaceY + 19], weapon: 'sword' },
+      { txRange: [6, this.width - 8], tyRange: [this.surfaceY + 10, this.surfaceY + 19], weapon: 'shotgun' },
+      { txRange: [6, this.width - 8], tyRange: [this.surfaceY + 10, this.surfaceY + 19], weapon: 'pistol' },
+      { txRange: [6, this.width - 8], tyRange: [this.surfaceY + 10, this.surfaceY + 19], weapon: bonusMid },
+      // Deep (Rock) caches
+      { txRange: [6, this.width - 8], tyRange: [this.surfaceY + 20, this.surfaceY + 31], weapon: 'rifle' },
+      { txRange: [6, this.width - 8], tyRange: [this.surfaceY + 20, this.surfaceY + 31], weapon: 'shotgun' },
+      { txRange: [6, this.width - 8], tyRange: [this.surfaceY + 20, this.surfaceY + 31], weapon: 'rifle' },
+      { txRange: [6, this.width - 8], tyRange: [this.surfaceY + 20, this.surfaceY + 31], weapon: 'rifle' },
     ];
 
     cacheSpecs.forEach((spec, idx) => {
-      const tx = this.pickFreeCacheTile(spec.txRange, spec.tyRange);
-      // Carve a tiny 1-tile pocket or leave embedded? Carve a 2x1 pocket with bunker frame so it's exciting to breach!
-      this.setTile(tx.tx, tx.ty, TileType.TUNNEL);
-      if (tx.tx + 1 < this.width - 2) {
-        this.setTile(tx.tx + 1, tx.ty, TileType.TUNNEL);
+      const pos = this.pickFreeCacheTile(spec.txRange, spec.tyRange);
+      this.setTile(pos.tx, pos.ty, TileType.TUNNEL);
+      if (pos.tx + 1 < this.width - 2) {
+        this.setTile(pos.tx + 1, pos.ty, TileType.TUNNEL);
       }
       this.lootSpots.push({
         id: `cache_${idx}`,
-        x: (tx.tx + 0.5) * TILE_SIZE,
-        y: (tx.ty + 1) * TILE_SIZE,
+        x: (pos.tx + 0.5) * TILE_SIZE,
+        y: (pos.ty + 1) * TILE_SIZE,
         kind: 'buried_cache',
         opened: false,
         guaranteedWeapon: spec.weapon,
@@ -238,24 +318,30 @@ export class World {
     txRange: [number, number],
     tyRange: [number, number],
   ): { tx: number; ty: number } {
-    for (let attempt = 0; attempt < 25; attempt++) {
+    for (let attempt = 0; attempt < 120; attempt++) {
       const tx = this.randInt(txRange[0], txRange[1]);
       const ty = this.randInt(tyRange[0], tyRange[1]);
+      if (Math.abs(tx - this.startTx) < 6 && ty <= this.startFloorTy + 2) continue;
+
+      const strict = attempt < 80;
+      const chamberSpacing = strict ? 6 : 4;
+      const lootSpacing = strict ? 7 : 4;
+
       const nearChamber = this.chambers.some(
-        (c) => Math.abs(c.tx - tx) < 5 && Math.abs(c.ty - ty) < 4,
+        (c) => Math.hypot(c.tx - tx, c.ty - ty) < chamberSpacing,
       );
       const nearLoot = this.lootSpots.some(
         (l) =>
-          Math.abs(Math.floor(l.x / TILE_SIZE) - tx) < 5 &&
-          Math.abs(Math.floor(l.y / TILE_SIZE) - ty) < 4,
+          Math.hypot(Math.floor(l.x / TILE_SIZE) - tx, Math.floor(l.y / TILE_SIZE) - ty) <
+          lootSpacing,
       );
       if (!nearChamber && !nearLoot) {
         return { tx, ty };
       }
     }
     return {
-      tx: Math.floor((txRange[0] + txRange[1]) / 2),
-      ty: Math.floor((tyRange[0] + tyRange[1]) / 2),
+      tx: this.randInt(txRange[0], txRange[1]),
+      ty: this.randInt(tyRange[0], tyRange[1]),
     };
   }
 
@@ -281,8 +367,14 @@ export class World {
   }
 
   spawnAirdrop(day: number): LootSpot {
-    let tx = this.randInt(10, this.width - 12);
-    if (Math.abs(tx - 60) < 4) tx += 8;
+    let tx = this.randInt(6, this.width - 7);
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const candidate = this.randInt(6, this.width - 7);
+      if (Math.abs(candidate - this.startTx) >= 5) {
+        tx = candidate;
+        break;
+      }
+    }
     const spot: LootSpot = {
       id: `airdrop_${day}_${Math.random().toString(36).slice(2, 6)}`,
       x: (tx + 0.5) * TILE_SIZE,
@@ -368,5 +460,14 @@ export class World {
 
   private randInt(min: number, max: number): number {
     return Math.floor(Math.random() * (max - min + 1)) + min;
+  }
+
+  private shuffle<T>(arr: T[]): T[] {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
   }
 }
