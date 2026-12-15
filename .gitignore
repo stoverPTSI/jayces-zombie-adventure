@@ -1,4 +1,12 @@
-node_modules
-dist
+# Godot 4.x
+godot/.godot/
+godot/*.translation
+build/
+
+# Blender backups
+blender/*.blend1
+blender/*.blend2
+
+# OS
 .DS_Store
-*.local
+Thumbs.db

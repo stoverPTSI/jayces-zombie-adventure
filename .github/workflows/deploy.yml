@@ -20,19 +20,41 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Setup Node
-        uses: actions/setup-node@v4
+
+      - name: Cache Godot 4.7.2 binary & export templates
+        id: cache-godot
+        uses: actions/cache@v4
         with:
-          node-version: '22'
-          cache: 'npm'
-      - name: Install dependencies
-        run: npm ci
-      - name: Build
-        run: npm run build
+          path: |
+            .godot_ci
+            ~/.local/share/godot/export_templates/4.7.2.stable
+          key: godot-4.7.2-stable-web-v1
+
+      - name: Install Godot 4.7.2 & Web export templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p .godot_ci ~/.local/share/godot/export_templates/4.7.2.stable
+          curl -fsSL -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d .godot_ci
+          mv .godot_ci/Godot_v4.7.2-stable_linux.x86_64 .godot_ci/godot
+          chmod +x .godot_ci/godot
+
+          curl -fsSL -o /tmp/templates.tpz https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz
+          unzip -q /tmp/templates.tpz -d /tmp/godot_templates
+          mv /tmp/godot_templates/templates/* ~/.local/share/godot/export_templates/4.7.2.stable/
+          rm -rf /tmp/godot.zip /tmp/templates.tpz /tmp/godot_templates
+
+      - name: Import project & export Web build
+        run: |
+          mkdir -p build/web
+          ./.godot_ci/godot --headless --path godot --import
+          ./.godot_ci/godot --headless --path godot --export-release "Web" ../build/web/index.html
+          ls -lh build/web
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./dist
+          path: ./build/web
 
   deploy:
     environment:

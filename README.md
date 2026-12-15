@@ -1,29 +1,26 @@
 # Jayce's Zombie Adventure
 
-A 2D side-view underground zombie survival web game built with TypeScript, HTML5 Canvas, and Vite.
+A 2.5D side-view underground zombie survival web game built with **Blender 5.3** (3D `.glb` assets) and **Godot 4.7.2** (real-time 3D lighting, shadows, bloom, fog-of-war, procedural SFX, and WebGL2 export).
 
 **Play Live:** https://stoverptsi.github.io/jayces-zombie-adventure/
 
-## Gameplay Overview
+## Visual & Gameplay Features
 
-- **Dig Underground to Survive:** Start with only a shovel and tunnel through Topsoil, Clay, and Deep Rock while zombies roam above.
-- **Surface for Supplies:** Breach the surface for supply crates and morning airdrops containing Food, Medkits, Wood, and Ammo, then seal your shafts with reinforced Tunnel Hatches (`[E]`).
-- **Weapon Progression Ladder:** Discover buried weapon caches to unlock and upgrade through 6 tiers:
-  1. **Shovel** (start)
-  2. **Fire Axe** (faster digging + cleave)
-  3. **Katana** (fast crits)
-  4. **9mm Pistol**
-  5. **Pump Shotgun**
-  6. **Assault Rifle**
-- **Rescue the Family Squad:** Locate and rescue **Shane** (brother), **Dad**, and **Jim** in underground pockets. They follow or hold position (`[F]`), fight alongside you automatically, and equip spare weapons you uncover!
-- **Day 7 Extraction + Endless Mode:** Survive to Day 7 to activate the surface Extraction Helipad, hold out for 15 seconds to extract, and optionally continue into Endless Mode.
+- **Blender 5.3 3D Asset Pipeline ([`blender/generate_assets.py`](blender/generate_assets.py)):**
+  - Multi-material beveled terrain blocks (Grass, Dirt, Clay, Rock, Bunker Wall, Bedrock, Timbered Tunnel Shafts)
+  - Stylized 3D character rigs for **Jayce** (with glowing headlamp), **Shane**, **Dad**, and **Jim**
+  - 4 distinct 3D zombie rigs (**Walker**, **Runner**, **Brute**, **Crawler**) with glowing red eyes
+  - 6 3D weapon models (**Shovel**, **Fire Axe**, **Katana**, **9mm Pistol**, **Pump Shotgun**, **Assault Rifle**)
+  - 3D surface landmarks, crates, parachuting airdrops, glowing weapon chests, hinged tunnel hatches, and the Day 7 rescue helicopter
+- **Full Run Randomization:** Every run randomizes Jayce's starting hatch & bunker, underground strata, Extraction Helipad, surface crates/landmarks, shuffled family depth order (**Shane**, **Dad**, **Jim**), and all 11 buried weapon caches.
+- **Day 7 Extraction + Endless Mode:** Reach and hold the surface Helipad for 15 seconds on Day 7 to extract, then optionally continue into Endless Mode.
 
 ## Controls
 
 | Key / Input | Action |
 | :--- | :--- |
 | `A` / `D` (or Left/Right) | Move left / right |
-| `W` / `S` (or Up/Down) | Climb tunnels / Jump |
+| `W` / `S` / `Space` | Climb tunnel shafts / Jump |
 | **Left Click** | Dig (with Shovel/Axe) or Attack |
 | **Right Click** | Quick-dig anytime with best digging tool |
 | `E` | Loot crates, Rescue/Revive squad, Build or Toggle Hatch |
@@ -33,15 +30,17 @@ A 2D side-view underground zombie survival web game built with TypeScript, HTML5
 | `G` / `H` | Eat Food / Use Medkit |
 | `M` / `Esc` | Mute SFX / Pause |
 
-## Local Development
+## Regenerating Assets & Running Locally
+
+Regenerate all `.glb` models in `godot/assets/models/` using Blender 5.3:
 
 ```bash
-npm install
-npm run dev
+blender --background --python blender/generate_assets.py
 ```
 
-Build for production:
+Open `godot/project.godot` in Godot 4.7.2, or run the headless verification test:
 
 ```bash
-npm run build
+godot_console --headless --path godot --import
+godot_console --headless --path godot --script res://scripts/self_test.gd
 ```
