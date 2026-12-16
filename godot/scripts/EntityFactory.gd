@@ -42,11 +42,25 @@ func _find_mesh_recursive(node: Node) -> Mesh:
 	return null
 
 
-func spawn_character_rig(model_path: String, weapon_id: String = "") -> Dictionary:
+func spawn_character_rig(
+	model_path: String,
+	weapon_id: String = "",
+	outline_color: Color = Color(0, 0, 0, 0),
+	outline_width: float = 0.025,
+) -> Dictionary:
 	var ps := load_scene(model_path)
 	var root := Node3D.new()
 	var model: Node3D = ps.instantiate() if ps != null else Node3D.new()
 	root.add_child(model)
+
+	if outline_color.a > 0.0:
+		var outline_mat := StandardMaterial3D.new()
+		outline_mat.cull_mode = BaseMaterial3D.CULL_FRONT
+		outline_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		outline_mat.grow = true
+		outline_mat.grow_amount = outline_width
+		outline_mat.albedo_color = outline_color
+		_apply_outline_recursive(model, outline_mat)
 
 	var rig := {
 		"root": root,
@@ -151,3 +165,12 @@ func _set_flash_recursive(node: Node, mat: Material) -> void:
 		node.material_override = mat
 	for ch in node.get_children():
 		_set_flash_recursive(ch, mat)
+
+
+func _apply_outline_recursive(node: Node, mat: Material) -> void:
+	if node.name == "WeaponMount":
+		return
+	if node is MeshInstance3D:
+		node.material_overlay = mat
+	for ch in node.get_children():
+		_apply_outline_recursive(ch, mat)

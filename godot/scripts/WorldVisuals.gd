@@ -414,9 +414,11 @@ func update_frame(
 	var arc := (day_time - 0.65) / 0.35 if is_night else day_time / 0.65
 	_sun_light.rotation_degrees = Vector3(-35.0 - sin(arc * PI) * 28.0, lerpf(-55.0, 55.0, arc), 0.0)
 
-	# Player headlamp
-	_headlamp.position = Vector3(player_pos.x, player_pos.y + 0.85, 1.35)
-	_headlamp.light_energy = 3.2 if player_pos.y < 0.2 else (2.2 if is_night else 0.7)
+	# Player headlamp positioned toward camera (+Z) so Jayce's bright silhouette is cleanly front-lit
+	_headlamp.light_color = Color(1.0, 0.97, 0.92)
+	_headlamp.omni_range = 11.0
+	_headlamp.position = Vector3(player_pos.x, player_pos.y + 0.95, 2.35)
+	_headlamp.light_energy = 3.6 if player_pos.y < 0.2 else (2.4 if is_night else 1.0)
 
 	# Muzzle light fade
 	if _muzzle_timer > 0.0:

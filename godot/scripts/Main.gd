@@ -180,15 +180,15 @@ func _init_run_entities() -> void:
 	_dusk_alerted = false
 	_night_alerted = false
 
-	_p_rig = _factory.spawn_character_rig("res://assets/models/char_jayce.glb", "shovel")
-	_p_rig["root"].position = Vector3(_px, _py, 0.0)
+	_p_rig = _factory.spawn_character_rig("res://assets/models/char_jayce.glb", "shovel", Color(0.72, 0.97, 1.0, 1.0), 0.028)
+	_p_rig["root"].position = Vector3(_px, _py, 0.22)
 	_entity_root.add_child(_p_rig["root"])
 
 	for ch_data in _world.chambers:
 		var cid: String = ch_data["companion_id"]
 		var prof: Dictionary = GameConfig.COMPANION_PROFILES[cid]
-		var c_pos := Vector3(float(ch_data["tx"]) + 0.5, float(_world.surface_y - ch_data["ty"]) - 1.0, 0.0)
-		var rig := _factory.spawn_character_rig(prof["model"], prof["start_weapon"])
+		var c_pos := Vector3(float(ch_data["tx"]) + 0.5, float(_world.surface_y - ch_data["ty"]) - 1.0, 0.22)
+		var rig := _factory.spawn_character_rig(prof["model"], prof["start_weapon"], Color(0.32, 0.80, 1.0, 1.0), 0.020)
 		rig["root"].position = c_pos
 		_entity_root.add_child(rig["root"])
 		_companions.append({
@@ -488,7 +488,7 @@ func _update_player(dt: float) -> void:
 	var depth_tiles := maxi(0, GameConfig.world_to_tile(_px, _py + 0.1).y - _world.surface_y)
 	_max_depth_m = maxi(_max_depth_m, depth_tiles * 2)
 
-	_p_rig["root"].position = Vector3(_px, _py, 0.0)
+	_p_rig["root"].position = Vector3(_px, _py, 0.22)
 	_factory.equip_weapon(_p_rig, _active_weapon)
 	_factory.animate_rig(_p_rig, _pfacing, _walk_anim, is_anim_moving, _swing_anim, false, false, false, false, dt)
 
@@ -898,7 +898,7 @@ func _update_companions(dt: float) -> void:
 						Color(0.58, 0.77, 0.99),
 					)
 
-		rig["root"].position = Vector3(c["x"], c["y"], 0.0)
+		rig["root"].position = Vector3(c["x"], c["y"], 0.22)
 		_factory.equip_weapon(rig, c["weapon"])
 		_factory.animate_rig(rig, c["facing"], c["walk_anim"], is_mov, c["swing_anim"], false, false, false, false, dt)
 
@@ -970,8 +970,8 @@ func _spawn_zombie(ztype: String, wx: float, wy: float) -> void:
 			dmg = 11.0 * mult
 			model_path = "res://assets/models/zombie_crawler.glb"
 
-	var rig := _factory.spawn_character_rig(model_path, "")
-	rig["root"].position = Vector3(wx, wy, 0.0)
+	var rig := _factory.spawn_character_rig(model_path, "", Color(0.18, 0.03, 0.04, 1.0), 0.020)
+	rig["root"].position = Vector3(wx, wy, 0.22)
 	_entity_root.add_child(rig["root"])
 	_zombies.append({
 		"type": ztype,
@@ -1100,7 +1100,7 @@ func _update_zombies(dt: float) -> void:
 
 		var zt := GameConfig.world_to_tile(z["x"], z["y"] + 0.25)
 		z["rig"]["root"].visible = (zt.y <= _world.surface_y) or (_world.light[zt.y][zt.x] == 2)
-		z["rig"]["root"].position = Vector3(z["x"], z["y"], 0.0)
+		z["rig"]["root"].position = Vector3(z["x"], z["y"], 0.22)
 		_factory.animate_rig(z["rig"], z["facing"], z["walk_anim"], absf(z["vx"]) > 0.2, 0.0, false, true, z["type"] == "crawler", z["hit_flash"] > 0.0, dt)
 
 
@@ -1780,6 +1780,17 @@ func _on_screen_draw() -> void:
 		return
 	var font := ThemeDB.fallback_font
 	var vp_size := get_viewport().get_visible_rect().size
+
+	# Subtle bright cyan chevron above Jayce for instant tracking
+	var jayce_top := Vector3(_px, _py + 1.24 + sin(_elapsed * 4.5) * 0.05, 0.22)
+	if not _camera.is_position_behind(jayce_top):
+		var jsp := _camera.unproject_position(jayce_top)
+		var tri := PackedVector2Array([
+			jsp + Vector2(0, 5),
+			jsp + Vector2(-5, -4),
+			jsp + Vector2(5, -4),
+		])
+		_screen_draw.draw_colored_polygon(tri, Color(0.22, 0.94, 1.0, 0.92))
 
 	# Companion nameplates & mini HP bars
 	for c in _companions:

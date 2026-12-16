@@ -155,8 +155,8 @@ def build_terrain_tiles():
 
     # Dirt
     reset_scene()
-    m_soil = make_mat("DirtBody", (0.39, 0.23, 0.14), roughness=0.92)
-    m_pebble = make_mat("DirtPebble", (0.25, 0.14, 0.09), roughness=0.88)
+    m_soil = make_mat("DirtBody", (0.27, 0.16, 0.10), roughness=0.92)
+    m_pebble = make_mat("DirtPebble", (0.17, 0.10, 0.06), roughness=0.88)
     parts = [add_box("Dirt", (1.0, 1.2, 1.0), mat=m_soil, bevel=0.025)]
     for i in range(7):
         px = rng.uniform(-0.36, 0.36)
@@ -167,8 +167,8 @@ def build_terrain_tiles():
 
     # Clay
     reset_scene()
-    m_clay = make_mat("ClayBody", (0.50, 0.26, 0.19), roughness=0.84)
-    m_streak = make_mat("ClayBand", (0.38, 0.18, 0.13), roughness=0.86)
+    m_clay = make_mat("ClayBody", (0.35, 0.18, 0.14), roughness=0.84)
+    m_streak = make_mat("ClayBand", (0.25, 0.12, 0.09), roughness=0.86)
     parts = [
         add_box("Clay", (1.0, 1.2, 1.0), mat=m_clay, bevel=0.025),
         add_box("Band1", (1.02, 1.22, 0.14), loc=(0, 0, 0.22), mat=m_streak, bevel=0.015),
@@ -220,16 +220,16 @@ def build_terrain_tiles():
     join_objects(parts, "TileBedrock")
     export_glb("tile_bedrock.glb")
 
-    # Tunnel (back wall + timber beams + climbable ladder rungs behind Z=0)
+    # Tunnel (deep recessed slate-charcoal wall + dark timber ladder behind Z=0)
     reset_scene()
-    m_back = make_mat("TunnelWall", (0.11, 0.08, 0.06), roughness=0.95)
-    m_wood = make_mat("Timber", (0.38, 0.23, 0.12), roughness=0.82)
+    m_back = make_mat("TunnelWall", (0.05, 0.06, 0.09), roughness=0.98)
+    m_wood = make_mat("Timber", (0.20, 0.15, 0.12), roughness=0.86)
     parts = [
-        add_box("BackWall", (1.02, 0.22, 1.02), loc=(0, 0.56, 0), mat=m_back, bevel=0.0),
-        add_box("RailL", (0.07, 0.08, 1.0), loc=(-0.24, 0.40, 0), mat=m_wood, bevel=0.01),
-        add_box("RailR", (0.07, 0.08, 1.0), loc=(0.24, 0.40, 0), mat=m_wood, bevel=0.01),
-        add_box("Rung1", (0.50, 0.06, 0.07), loc=(0, 0.37, -0.25), mat=m_wood, bevel=0.01),
-        add_box("Rung2", (0.50, 0.06, 0.07), loc=(0, 0.37, 0.22), mat=m_wood, bevel=0.01),
+        add_box("BackWall", (1.02, 0.22, 1.02), loc=(0, 0.62, 0), mat=m_back, bevel=0.0),
+        add_box("RailL", (0.07, 0.08, 1.0), loc=(-0.24, 0.48, 0), mat=m_wood, bevel=0.01),
+        add_box("RailR", (0.07, 0.08, 1.0), loc=(0.24, 0.48, 0), mat=m_wood, bevel=0.01),
+        add_box("Rung1", (0.50, 0.06, 0.07), loc=(0, 0.45, -0.25), mat=m_wood, bevel=0.01),
+        add_box("Rung2", (0.50, 0.06, 0.07), loc=(0, 0.45, 0.22), mat=m_wood, bevel=0.01),
     ]
     join_objects(parts, "TileTunnel")
     export_glb("tile_tunnel.glb")
@@ -247,6 +247,9 @@ def build_human_rig(
     hair_color,
     headlamp=False,
     cap_color=None,
+    helmet_color=None,
+    accent_color=None,
+    emissive_trim=False,
     beard=False,
     medic_pack=False,
     backpack_color=None,
@@ -254,7 +257,14 @@ def build_human_rig(
     scale_z=1.0,
 ):
     reset_scene()
-    m_shirt = make_mat("Shirt", shirt_color, roughness=0.72)
+    m_shirt = make_mat("Shirt", shirt_color, roughness=0.65)
+    m_sleeve = make_mat(
+        "Sleeve",
+        accent_color if accent_color is not None else shirt_color,
+        roughness=0.55,
+        emission=accent_color if (accent_color is not None and emissive_trim) else None,
+        emission_strength=0.45 if emissive_trim else 0.0,
+    )
     m_pants = make_mat("Pants", pants_color, roughness=0.78)
     m_skin = make_mat("Skin", skin_color, roughness=0.62)
     m_hair = make_mat("Hair", hair_color, roughness=0.75)
@@ -278,8 +288,17 @@ def build_human_rig(
     body_parts = [
         add_box("Torso", (0.24 * scale_x, 0.32 * scale_x, 0.34 * scale_z), loc=(0, 0, 0.55 * scale_z), mat=m_shirt, bevel=0.03),
     ]
+    if accent_color is not None:
+        m_trim = make_mat(
+            "SafetyTrim",
+            accent_color,
+            roughness=0.45,
+            emission=accent_color if emissive_trim else None,
+            emission_strength=0.85 if emissive_trim else 0.0,
+        )
+        body_parts.append(add_box("ChestStripe", (0.26 * scale_x, 0.34 * scale_x, 0.07 * scale_z), loc=(0, 0, 0.54 * scale_z), mat=m_trim, bevel=0.01))
     if backpack_color is not None:
-        m_pack = make_mat("Backpack", backpack_color, roughness=0.75)
+        m_pack = make_mat("Backpack", backpack_color, roughness=0.68)
         body_parts.append(add_box("Pack", (0.14, 0.24, 0.26 * scale_z), loc=(-0.17 * scale_x, 0, 0.56 * scale_z), mat=m_pack, bevel=0.025))
     if medic_pack:
         m_med = make_mat("MedPack", (0.85, 0.87, 0.89), roughness=0.5)
@@ -295,7 +314,11 @@ def build_human_rig(
         add_box("EyeL", (0.03, 0.035, 0.035), loc=(0.11, 0.05, 0.84 * scale_z), mat=m_eye, bevel=0.004),
         add_box("EyeR", (0.03, 0.035, 0.035), loc=(0.11, -0.05, 0.84 * scale_z), mat=m_eye, bevel=0.004),
     ]
-    if cap_color is not None:
+    if helmet_color is not None:
+        m_helm = make_mat("MinerHelmet", helmet_color, roughness=0.35, metallic=0.15)
+        head_parts.append(add_box("HelmetCrown", (0.27, 0.26, 0.12), loc=(0, 0, 0.93 * scale_z), mat=m_helm, bevel=0.035))
+        head_parts.append(add_box("HelmetBrim", (0.15, 0.24, 0.035), loc=(0.14, 0, 0.89 * scale_z), mat=m_helm, bevel=0.012))
+    elif cap_color is not None:
         m_cap = make_mat("Cap", cap_color, roughness=0.7)
         head_parts.append(add_box("CapCrown", (0.24, 0.24, 0.10), loc=(0, 0, 0.92 * scale_z), mat=m_cap, bevel=0.025))
         head_parts.append(add_box("CapBrim", (0.14, 0.22, 0.03), loc=(0.13, 0, 0.89 * scale_z), mat=m_cap, bevel=0.01))
@@ -306,20 +329,20 @@ def build_human_rig(
         head_parts.append(add_box("Beard", (0.10, 0.21, 0.09), loc=(0.08, 0, 0.76 * scale_z), mat=m_hair, bevel=0.02))
     if headlamp:
         m_strap = make_mat("LampStrap", (0.15, 0.15, 0.17), roughness=0.6)
-        m_glow = make_mat("LampLens", (1.0, 0.92, 0.55), roughness=0.2, emission=(1.0, 0.90, 0.45), emission_strength=3.5)
-        head_parts.append(add_box("Strap", (0.25, 0.25, 0.04), loc=(0, 0, 0.90 * scale_z), mat=m_strap, bevel=0.01))
-        head_parts.append(add_cyl("Headlamp", 0.045, 0.05, loc=(0.13, 0, 0.90 * scale_z), rot=(0, math.pi / 2, 0), mat=m_glow, verts=12))
+        m_glow = make_mat("LampLens", (1.0, 0.95, 0.65), roughness=0.2, emission=(1.0, 0.92, 0.55), emission_strength=4.5)
+        head_parts.append(add_box("Strap", (0.28, 0.27, 0.04), loc=(0, 0, 0.91 * scale_z), mat=m_strap, bevel=0.01))
+        head_parts.append(add_cyl("Headlamp", 0.05, 0.06, loc=(0.14, 0, 0.91 * scale_z), rot=(0, math.pi / 2, 0), mat=m_glow, verts=12))
     join_objects(head_parts, "Head")
 
     # Arms (pivot at shoulder Z = 0.67)
     arm_l = join_objects([
-        add_box("ArmL_Mesh", (0.10, 0.10, 0.26 * scale_z), loc=(0, 0.21 * scale_x, -0.10 * scale_z), mat=m_shirt, bevel=0.02),
+        add_box("ArmL_Mesh", (0.10, 0.10, 0.26 * scale_z), loc=(0, 0.21 * scale_x, -0.10 * scale_z), mat=m_sleeve, bevel=0.02),
         add_box("HandL", (0.08, 0.08, 0.08), loc=(0, 0.21 * scale_x, -0.24 * scale_z), mat=m_skin, bevel=0.015),
     ], "LeftArm")
     arm_l.location = (0, 0, 0.67 * scale_z)
 
     arm_r = join_objects([
-        add_box("ArmR_Mesh", (0.10, 0.10, 0.26 * scale_z), loc=(0, -0.21 * scale_x, -0.10 * scale_z), mat=m_shirt, bevel=0.02),
+        add_box("ArmR_Mesh", (0.10, 0.10, 0.26 * scale_z), loc=(0, -0.21 * scale_x, -0.10 * scale_z), mat=m_sleeve, bevel=0.02),
         add_box("HandR", (0.08, 0.08, 0.08), loc=(0, -0.21 * scale_x, -0.24 * scale_z), mat=m_skin, bevel=0.015),
     ], "RightArm")
     arm_r.location = (0, 0, 0.67 * scale_z)
@@ -332,45 +355,50 @@ def build_human_rig(
 
 
 def build_characters():
-    # Jayce: amber survival hoodie, headlamp, tan backpack
+    # Jayce: high-visibility snow-white jacket, electric-cyan sleeves & trim, canary yellow miner helmet
     build_human_rig(
         "char_jayce.glb",
-        shirt_color=(0.82, 0.44, 0.07),
-        pants_color=(0.12, 0.22, 0.48),
-        skin_color=(0.90, 0.72, 0.56),
+        shirt_color=(0.95, 0.97, 1.0),
+        pants_color=(0.14, 0.17, 0.24),
+        skin_color=(0.92, 0.75, 0.59),
         hair_color=(0.24, 0.13, 0.06),
         headlamp=True,
-        backpack_color=(0.48, 0.36, 0.22),
+        helmet_color=(1.0, 0.84, 0.10),
+        accent_color=(0.06, 0.88, 1.0),
+        emissive_trim=True,
+        backpack_color=(0.82, 0.88, 0.94),
+        scale_x=1.08,
+        scale_z=1.08,
     )
-    # Shane: Jayce's brother, royal blue hoodie, red/blue cap
+    # Shane: Jayce's brother, bright royal blue hoodie, crisp red cap
     build_human_rig(
         "char_shane.glb",
-        shirt_color=(0.15, 0.39, 0.85),
-        pants_color=(0.11, 0.14, 0.20),
+        shirt_color=(0.20, 0.60, 1.0),
+        pants_color=(0.12, 0.15, 0.22),
         skin_color=(0.90, 0.72, 0.56),
         hair_color=(0.26, 0.14, 0.07),
-        cap_color=(0.68, 0.14, 0.14),
+        cap_color=(0.90, 0.18, 0.20),
         scale_x=0.98,
     )
-    # Dad: slate jacket, silver-gray hair & beard, sturdy build
+    # Dad: bright slate/steel jacket, silver-white hair & beard, sturdy build
     build_human_rig(
         "char_dad.glb",
-        shirt_color=(0.28, 0.34, 0.42),
+        shirt_color=(0.68, 0.74, 0.82),
         pants_color=(0.16, 0.18, 0.22),
-        skin_color=(0.86, 0.67, 0.52),
-        hair_color=(0.72, 0.75, 0.80),
+        skin_color=(0.88, 0.69, 0.54),
+        hair_color=(0.86, 0.88, 0.92),
         beard=True,
         scale_x=1.08,
         scale_z=1.04,
     )
-    # Jim: olive vest, tan cap, white/red medic pack
+    # Jim: bright emerald vest, tan cap, white/red medic pack
     build_human_rig(
         "char_jim.glb",
-        shirt_color=(0.14, 0.45, 0.22),
+        shirt_color=(0.18, 0.78, 0.36),
         pants_color=(0.22, 0.20, 0.17),
-        skin_color=(0.85, 0.66, 0.50),
+        skin_color=(0.87, 0.68, 0.52),
         hair_color=(0.45, 0.28, 0.12),
-        cap_color=(0.56, 0.46, 0.30),
+        cap_color=(0.84, 0.72, 0.44),
         medic_pack=True,
     )
 
@@ -381,10 +409,10 @@ def build_characters():
 
 def build_zombie_rig(filename, skin_color, coat_color, scale_x=1.0, scale_z=1.0, helmet=False, crawler=False):
     reset_scene()
-    m_skin = make_mat("ZSkin", skin_color, roughness=0.78)
-    m_coat = make_mat("ZCoat", coat_color, roughness=0.88)
-    m_pants = make_mat("ZPants", (0.12, 0.13, 0.16), roughness=0.88)
-    m_eye = make_mat("ZEye", (0.95, 0.10, 0.08), roughness=0.2, emission=(1.0, 0.12, 0.08), emission_strength=4.0)
+    m_skin = make_mat("ZSkin", skin_color, roughness=0.72)
+    m_coat = make_mat("ZCoat", coat_color, roughness=0.84)
+    m_pants = make_mat("ZPants", (0.14, 0.15, 0.19), roughness=0.86)
+    m_eye = make_mat("ZEye", (1.0, 0.14, 0.10), roughness=0.2, emission=(1.0, 0.14, 0.10), emission_strength=5.5)
 
     if crawler:
         # Low crouched crawler rig
@@ -446,10 +474,10 @@ def build_zombie_rig(filename, skin_color, coat_color, scale_x=1.0, scale_z=1.0,
 
 
 def build_zombies():
-    build_zombie_rig("zombie_walker.glb", (0.36, 0.65, 0.34), (0.24, 0.27, 0.31))
-    build_zombie_rig("zombie_runner.glb", (0.50, 0.78, 0.22), (0.48, 0.11, 0.11), scale_x=0.88, scale_z=0.95)
-    build_zombie_rig("zombie_brute.glb", (0.30, 0.50, 0.20), (0.20, 0.21, 0.25), scale_x=1.28, scale_z=1.18, helmet=True)
-    build_zombie_rig("zombie_crawler.glb", (0.42, 0.68, 0.24), (0.22, 0.24, 0.22), crawler=True)
+    build_zombie_rig("zombie_walker.glb", (0.44, 0.76, 0.40), (0.30, 0.34, 0.40))
+    build_zombie_rig("zombie_runner.glb", (0.58, 0.88, 0.28), (0.62, 0.14, 0.14), scale_x=0.88, scale_z=0.95)
+    build_zombie_rig("zombie_brute.glb", (0.38, 0.62, 0.26), (0.26, 0.28, 0.34), scale_x=1.28, scale_z=1.18, helmet=True)
+    build_zombie_rig("zombie_crawler.glb", (0.50, 0.80, 0.30), (0.28, 0.31, 0.28), crawler=True)
 
 
 # ---------------------------------------------------------------------------
