@@ -17,6 +17,22 @@ A 2.5D side-view underground zombie survival web game built with **Blender 5.3**
 
 ## Controls
 
+### iPad / Touchscreen (Auto-Enabled, Toggleable via HUD `Touch` button)
+
+| Touch Control | Action |
+| :--- | :--- |
+| **Left Virtual Thumbstick** | Move left/right, climb up/down tunnels, push high to jump |
+| **Tap/Hold Directly on Earth** | Dig that tile with your best digging tool |
+| **Tap/Hold on Open Area / Zombie** | Aim and attack/shoot toward your finger |
+| **`ATTACK` Button** | Auto-aim & attack/fire at nearest visible zombie |
+| **`DIG` Button** | Dig in the direction you're pushing the thumbstick (or facing) |
+| **`JUMP` Button** | Jump on surface / climb up tunnels |
+| **`ACTION` Button** | Appears near loot, chests, hatches, or Shane/Dad/Jim (**RESCUE**, **REVIVE**, **LOOT**, **CHEST**, **HATCH**) |
+| **`RLD` Button** | Reload ranged weapon when magazine isn't full |
+| **HUD Buttons** | Tap **Food**, **Med**, **Squad: FOLLOW/HOLD**, **Weapons 1–6**, **SFX**, **Pause** |
+
+### Desktop (Keyboard & Mouse)
+
 | Key / Input | Action |
 | :--- | :--- |
 | `A` / `D` (or Left/Right) | Move left / right |

@@ -36,6 +36,14 @@ func _initialize() -> void:
 			i, w.start_tx, w.start_floor_ty, w.helipad_tx, ", ".join(comps), ", ".join(caches)
 		])
 
+	var tc := TouchControls.new()
+	if tc == null:
+		push_error("Failed to instantiate TouchControls")
+		quit(1)
+		return
+	tc.free()
+	print("TouchControls instantiated cleanly.")
+
 	var main_ps := load("res://scenes/Main.tscn") as PackedScene
 	if main_ps == null:
 		push_error("Failed to load res://scenes/Main.tscn")

@@ -79,20 +79,30 @@ var _bar_hp: ProgressBar
 var _lbl_hp: Label
 var _bar_hunger: ProgressBar
 var _lbl_hunger: Label
+var _btn_food: Button
+var _btn_med: Button
 var _lbl_resources: Label
 var _lbl_day: Label
 var _lbl_phase: Label
 var _bar_day: ProgressBar
 var _lbl_extract: Label
 var _lbl_power: Label
-var _lbl_order: Label
+var _btn_order: Button
 var _squad_rows: Array[Dictionary] = []
 var _btn_mute: Button
-var _lbl_prompt: Label
+var _btn_touch: Button
+var _btn_prompt: Button
 var _lbl_toasts: Label
 var _slot_buttons: Array[Dictionary] = []
 var _lbl_hint: Label
 var _hud_refresh_acc := 0.0
+var _touch_controls: TouchControls
+var _vitals_panel: PanelContainer
+var _center_panel: PanelContainer
+var _right_vbox: VBoxContainer
+var _hotbar_panel: PanelContainer
+var _touch_hover_tile := Vector2i(-1, -1)
+var _touch_hover_valid := false
 
 
 func _ready() -> void:
@@ -246,6 +256,10 @@ func _start_new_run() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and not _touch_controls.enabled:
+		_touch_controls.enabled = true
+		_refresh_hud(true)
+
 	if event is InputEventKey and event.pressed and not event.echo:
 		var kc: int = event.keycode
 		if kc == KEY_ESCAPE:
@@ -265,27 +279,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif kc == KEY_R:
 			_start_reload()
 		elif kc == KEY_G:
-			if _use_food():
-				_sfx.play("loot")
-				_spawn_text(_px, _py + 1.05, "+48 Food", Color(0.98, 0.75, 0.14))
+			_trigger_food()
 		elif kc == KEY_H:
-			if _use_medkit():
-				_sfx.play("loot")
-				_spawn_text(_px, _py + 1.05, "+48 HP", Color(0.29, 0.87, 0.50))
+			_trigger_medkit()
 		elif kc == KEY_F:
-			_squad_order = "hold" if _squad_order == "follow" else "follow"
-			for c in _companions:
-				if c["rescued"]:
-					c["hold_x"] = c["x"]
-					c["hold_y"] = c["y"]
-			_add_toast(
-				"Squad: FOLLOW JAYCE!" if _squad_order == "follow" else "Squad: HOLD POSITION!",
-				Color(0.22, 0.74, 0.97),
-			)
+			_toggle_squad_order()
 		elif kc == KEY_E:
 			_handle_interact()
 	elif event is InputEventMouseButton:
 		if _phase != Phase.PLAYING:
+			return
+		if event.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		if _touch_controls.enabled and _touch_controls.has_active_world_or_pad_touch():
 			return
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_mouse_down_l = event.pressed
@@ -301,19 +307,22 @@ func _process(delta: float) -> void:
 	var dt := minf(0.05, delta)
 	_elapsed += dt
 	_update_mouse_world()
+	_sync_touch_exclusions()
 
 	if _phase == Phase.PLAYING:
 		_update_game(dt)
 
 	var hover := _get_hover_tile()
+	var show_tile: Vector2i = _touch_hover_tile if _touch_hover_valid else hover["tile"]
+	var show_valid: bool = _phase == Phase.PLAYING and (_touch_hover_valid or (not _touch_controls.enabled and bool(hover["in_range"])))
 	_visuals.update_frame(
 		dt,
 		_elapsed,
 		_day_time,
 		Vector3(_px, _py, 0.0),
 		_extraction_active,
-		hover["tile"],
-		_phase == Phase.PLAYING and hover["in_range"],
+		show_tile,
+		show_valid,
 	)
 	_screen_draw.queue_redraw()
 
@@ -430,18 +439,29 @@ func _update_player(dt: float) -> void:
 	var in_r := Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)
 	var in_u := Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
 	var in_d := Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)
-	var in_jump := Input.is_key_pressed(KEY_SPACE)
+	var in_jump := Input.is_key_pressed(KEY_SPACE) or _touch_controls.jump_held
+	var jv := _touch_controls.move_vec
 
-	var moving := in_l or in_r or in_u or in_d
+	var move_x := (1.0 if in_r else 0.0) - (1.0 if in_l else 0.0)
+	if absf(jv.x) > 0.18:
+		move_x = jv.x
+	var climb_up := in_u or in_jump or jv.y > 0.20
+	var climb_down := in_d or jv.y < -0.20
+	var want_jump := in_jump or in_u or jv.y > 0.65
+
+	var moving := absf(move_x) > 0.05 or climb_up or climb_down
 	_p_hunger = maxf(0.0, _p_hunger - (0.52 if moving else 0.28) * dt)
 	if _p_hunger <= 0.0:
 		_p_hp = maxf(0.0, _p_hp - 1.8 * dt)
 
 	var hungry_fac := 0.78 if _p_hunger < 20.0 else 1.0
 	var move_spd := 5.2 * hungry_fac
-	var move_x := (1.0 if in_r else 0.0) - (1.0 if in_l else 0.0)
 	_pvx = move_x * move_spd
-	_pfacing = 1 if _mouse_world.x >= _px else -1
+	if _touch_controls.enabled:
+		if absf(move_x) > 0.15:
+			_pfacing = 1 if move_x > 0.0 else -1
+	else:
+		_pfacing = 1 if _mouse_world.x >= _px else -1
 
 	var t_body := GameConfig.world_to_tile(_px, _py + 0.35)
 	var t_feet := GameConfig.world_to_tile(_px, _py + 0.08)
@@ -455,16 +475,16 @@ func _update_player(dt: float) -> void:
 
 	if climbable:
 		var climb_spd := 4.6 * hungry_fac
-		if in_u or in_jump:
+		if climb_up:
 			_pvy = climb_spd
-		elif in_d:
+		elif climb_down:
 			_pvy = -climb_spd
 		else:
 			_pvy *= 0.65
 			if absf(_pvy) < 0.25:
 				_pvy = 0.0
 	else:
-		if (in_jump or in_u) and _p_on_ground:
+		if want_jump and _p_on_ground:
 			_pvy = 9.8
 			_p_on_ground = false
 		_pvy = maxf(-16.5, _pvy - 25.6 * dt)
@@ -555,6 +575,45 @@ func _move_body(
 
 
 func _handle_player_actions(dt: float) -> void:
+	_touch_hover_valid = false
+
+	# 1. Direct finger tap/drag on the 3D world (iPad / touch)
+	if _touch_controls.world_touch_active:
+		var touch_world := _screen_to_world(_touch_controls.world_touch_pos)
+		var t_tile := GameConfig.world_to_tile(touch_world.x, touch_world.y)
+		var t_center := GameConfig.tile_to_world_center(t_tile.x, t_tile.y)
+		var t_dist := Vector2(t_center.x - _px, t_center.y - (_py + 0.45)).length()
+		if _world.is_diggable(t_tile.x, t_tile.y) and t_dist <= 3.1:
+			_touch_hover_tile = t_tile
+			_touch_hover_valid = true
+			_pfacing = 1 if t_center.x >= _px else -1
+			_perform_dig(t_tile.x, t_tile.y, dt, _get_best_dig_power())
+			return
+		var t_ang := atan2(touch_world.y - (_py + 0.45), touch_world.x - _px)
+		_pfacing = 1 if touch_world.x >= _px else -1
+		_perform_attack(t_ang, true)
+		return
+
+	# 2. Dedicated DIG touch button (directional dig based on thumbstick)
+	if _touch_controls.dig_held:
+		var dtile := _pick_directional_dig_tile()
+		if dtile.x >= 0:
+			_touch_hover_tile = dtile
+			_touch_hover_valid = true
+			var d_center := GameConfig.tile_to_world_center(dtile.x, dtile.y)
+			if absf(d_center.x - _px) > 0.15:
+				_pfacing = 1 if d_center.x >= _px else -1
+			_perform_dig(dtile.x, dtile.y, dt, _get_best_dig_power())
+			return
+
+	# 3. Dedicated ATTACK touch button (auto-aim at nearest visible zombie!)
+	if _touch_controls.attack_held:
+		var a_ang := _find_auto_aim_angle()
+		_pfacing = 1 if cos(a_ang) >= 0.0 else -1
+		_perform_attack(a_ang, true)
+		return
+
+	# 4. Desktop mouse controls
 	var hover := _get_hover_tile()
 	var htile: Vector2i = hover["tile"]
 
@@ -570,13 +629,16 @@ func _handle_player_actions(dt: float) -> void:
 		_perform_dig(htile.x, htile.y, dt, wep["dig_power"])
 		return
 
+	var aim_x := _mouse_world.x - _px
+	var aim_y := _mouse_world.y - (_py + 0.45)
+	_perform_attack(atan2(aim_y, aim_x), false)
+
+
+func _perform_attack(angle: float, continuous_touch: bool) -> void:
 	if _attack_timer > 0.0 or _reload_timer > 0.0:
 		return
 
-	var aim_x := _mouse_world.x - _px
-	var aim_y := _mouse_world.y - (_py + 0.45)
-	var angle := atan2(aim_y, aim_x)
-
+	var wep: Dictionary = GameConfig.WEAPONS[_active_weapon]
 	if wep["category"] == "melee":
 		_attack_timer = wep["cooldown"]
 		_swing_anim = 0.16
@@ -608,7 +670,7 @@ func _handle_player_actions(dt: float) -> void:
 
 		_magazines[_active_weapon] -= 1
 		_attack_timer = wep["cooldown"]
-		if not wep["automatic"]:
+		if not continuous_touch and not wep["automatic"]:
 			_mouse_down_l = false
 
 		var pellets: int = wep["pellets"]
@@ -1252,14 +1314,138 @@ func _use_food() -> bool:
 	return true
 
 
-func _update_mouse_world() -> void:
-	var mpos := get_viewport().get_mouse_position()
-	var origin := _camera.project_ray_origin(mpos)
-	var dir := _camera.project_ray_normal(mpos)
+func _trigger_food() -> void:
+	if _use_food():
+		_sfx.play("loot")
+		_spawn_text(_px, _py + 1.05, "+48 Food", Color(0.98, 0.75, 0.14))
+		_refresh_hud(true)
+
+
+func _trigger_medkit() -> void:
+	if _use_medkit():
+		_sfx.play("loot")
+		_spawn_text(_px, _py + 1.05, "+48 HP", Color(0.29, 0.87, 0.50))
+		_refresh_hud(true)
+
+
+func _toggle_squad_order() -> void:
+	_squad_order = "hold" if _squad_order == "follow" else "follow"
+	for c in _companions:
+		if c["rescued"]:
+			c["hold_x"] = c["x"]
+			c["hold_y"] = c["y"]
+	_add_toast(
+		"Squad: FOLLOW JAYCE!" if _squad_order == "follow" else "Squad: HOLD POSITION!",
+		Color(0.22, 0.74, 0.97),
+	)
+	_refresh_hud(true)
+
+
+func _detect_touch_device() -> bool:
+	if DisplayServer.is_touchscreen_available():
+		return true
+	if OS.has_feature("web"):
+		var res = JavaScriptBridge.eval("(navigator.maxTouchPoints > 0) || ('ontouchstart' in window)")
+		return bool(res)
+	return false
+
+
+func _screen_to_world(screen_pos: Vector2) -> Vector2:
+	var origin := _camera.project_ray_origin(screen_pos)
+	var dir := _camera.project_ray_normal(screen_pos)
 	var hit = Plane(Vector3.BACK, 0.0).intersects_ray(origin, dir)
 	if hit != null:
 		var v := hit as Vector3
-		_mouse_world = Vector2(v.x, v.y)
+		return Vector2(v.x, v.y)
+	return Vector2(_px + float(_pfacing), _py + 0.45)
+
+
+func _pick_directional_dig_tile() -> Vector2i:
+	var dir := _touch_controls.move_vec
+	if dir.length() < 0.22:
+		dir = _touch_controls.last_dir
+	if dir.length() < 0.22:
+		dir = Vector2(float(_pfacing), 0.0)
+	dir = dir.normalized()
+
+	var origin := Vector2(_px, _py + 0.45)
+	for dist in [0.75, 1.25, 1.75]:
+		var probe: Vector2 = origin + dir * float(dist)
+		var tile := GameConfig.world_to_tile(probe.x, probe.y)
+		if _world.is_diggable(tile.x, tile.y):
+			return tile
+
+	if dir.y < -0.55:
+		var below := GameConfig.world_to_tile(_px, _py - 0.15)
+		if _world.is_diggable(below.x, below.y):
+			return below
+	elif dir.y > 0.55:
+		var above := GameConfig.world_to_tile(_px, _py + 1.05)
+		if _world.is_diggable(above.x, above.y):
+			return above
+	else:
+		var sx := 1.0 if dir.x >= 0.0 else -1.0
+		var ahead_mid := GameConfig.world_to_tile(_px + sx * 0.85, _py + 0.45)
+		if _world.is_diggable(ahead_mid.x, ahead_mid.y):
+			return ahead_mid
+		var ahead_low := GameConfig.world_to_tile(_px + sx * 0.85, _py + 0.15)
+		if _world.is_diggable(ahead_low.x, ahead_low.y):
+			return ahead_low
+	return Vector2i(-1, -1)
+
+
+func _find_auto_aim_angle() -> float:
+	var wep: Dictionary = GameConfig.WEAPONS[_active_weapon]
+	var max_r: float = float(wep["range"]) + (1.2 if wep["category"] == "melee" else 0.0)
+	var best_idx := -1
+	var best_d := INF
+	for i in range(_zombies.size()):
+		var z: Dictionary = _zombies[i]
+		var d := Vector2(float(z["x"]) - _px, (float(z["y"]) + 0.4) - (_py + 0.45)).length()
+		if d <= max_r and d < best_d and _has_los(_px, _py, z["x"], z["y"], wep["category"] == "ranged"):
+			best_d = d
+			best_idx = i
+	if best_idx >= 0:
+		var tz: Dictionary = _zombies[best_idx]
+		return atan2((float(tz["y"]) + 0.42) - (_py + 0.45), float(tz["x"]) - _px)
+	var aim := _touch_controls.last_dir
+	if aim.length() < 0.2:
+		return 0.0 if _pfacing >= 0 else PI
+	return atan2(aim.y, aim.x)
+
+
+func _short_interact_label(prompt: String) -> String:
+	if prompt == "":
+		return ""
+	if prompt.contains("Revive"):
+		return "REVIVE"
+	if prompt.contains("Rescue"):
+		return "RESCUE"
+	if prompt.contains("Weapon Cache"):
+		return "CHEST"
+	if prompt.contains("Loot"):
+		return "LOOT"
+	if prompt.contains("Open Surface"):
+		return "OPEN"
+	if prompt.contains("Close Surface"):
+		return "CLOSE"
+	if prompt.contains("Build Tunnel"):
+		return "HATCH"
+	return "USE"
+
+
+func _sync_touch_exclusions() -> void:
+	if _touch_controls == null:
+		return
+	var rects: Array[Rect2] = []
+	for ctrl in [_vitals_panel, _center_panel, _right_vbox, _hotbar_panel, _btn_prompt]:
+		if ctrl != null and ctrl.visible:
+			rects.append(ctrl.get_global_rect())
+	_touch_controls.ui_exclusion_rects = rects
+
+
+func _update_mouse_world() -> void:
+	_mouse_world = _screen_to_world(get_viewport().get_mouse_position())
 
 
 func _get_hover_tile() -> Dictionary:
@@ -1391,14 +1577,14 @@ func _build_ui() -> void:
 	root_vbox.add_child(top_hbox)
 
 	# Left Vitals Card
-	var vitals_panel := PanelContainer.new()
-	vitals_panel.custom_minimum_size = Vector2(250, 0)
-	vitals_panel.add_theme_stylebox_override("panel", _make_panel_style())
-	top_hbox.add_child(vitals_panel)
+	_vitals_panel = PanelContainer.new()
+	_vitals_panel.custom_minimum_size = Vector2(248, 0)
+	_vitals_panel.add_theme_stylebox_override("panel", _make_panel_style())
+	top_hbox.add_child(_vitals_panel)
 
 	var vv := VBoxContainer.new()
 	vv.add_theme_constant_override("separation", 5)
-	vitals_panel.add_child(vv)
+	_vitals_panel.add_child(vv)
 
 	_lbl_player_title = Label.new()
 	_lbl_player_title.add_theme_font_size_override("font_size", 13)
@@ -1416,8 +1602,24 @@ func _build_ui() -> void:
 	_bar_hunger = _make_bar(Color(0.96, 0.62, 0.05))
 	vv.add_child(_bar_hunger)
 
+	var res_row := HBoxContainer.new()
+	res_row.add_theme_constant_override("separation", 6)
+	vv.add_child(res_row)
+
+	_btn_food = Button.new()
+	_btn_food.text = "Food 1"
+	_btn_food.custom_minimum_size = Vector2(74, 28)
+	_btn_food.pressed.connect(_trigger_food)
+	res_row.add_child(_btn_food)
+
+	_btn_med = Button.new()
+	_btn_med.text = "Med 1"
+	_btn_med.custom_minimum_size = Vector2(70, 28)
+	_btn_med.pressed.connect(_trigger_medkit)
+	res_row.add_child(_btn_med)
+
 	_lbl_resources = Label.new()
-	_lbl_resources.add_theme_font_size_override("font_size", 12)
+	_lbl_resources.add_theme_font_size_override("font_size", 11)
 	_lbl_resources.add_theme_color_override("font_color", Color(0.95, 0.90, 0.75))
 	vv.add_child(_lbl_resources)
 
@@ -1427,15 +1629,15 @@ func _build_ui() -> void:
 	top_hbox.add_child(sp1)
 
 	# Center Day Card
-	var center_panel := PanelContainer.new()
-	center_panel.custom_minimum_size = Vector2(250, 0)
-	center_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	center_panel.add_theme_stylebox_override("panel", _make_panel_style())
-	top_hbox.add_child(center_panel)
+	_center_panel = PanelContainer.new()
+	_center_panel.custom_minimum_size = Vector2(236, 0)
+	_center_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_center_panel.add_theme_stylebox_override("panel", _make_panel_style())
+	top_hbox.add_child(_center_panel)
 
 	var cv := VBoxContainer.new()
 	cv.add_theme_constant_override("separation", 4)
-	center_panel.add_child(cv)
+	_center_panel.add_child(cv)
 
 	_lbl_day = Label.new()
 	_lbl_day.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1464,22 +1666,32 @@ func _build_ui() -> void:
 	top_hbox.add_child(sp2)
 
 	# Right Squad + Mini Buttons
-	var right_vbox := VBoxContainer.new()
-	right_vbox.add_theme_constant_override("separation", 6)
-	top_hbox.add_child(right_vbox)
+	_right_vbox = VBoxContainer.new()
+	_right_vbox.add_theme_constant_override("separation", 6)
+	top_hbox.add_child(_right_vbox)
 
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_END
 	btn_row.add_theme_constant_override("separation", 6)
-	right_vbox.add_child(btn_row)
+	_right_vbox.add_child(btn_row)
+
+	_btn_touch = Button.new()
+	_btn_touch.text = "Touch"
+	_btn_touch.pressed.connect(func():
+		_touch_controls.enabled = not _touch_controls.enabled
+		if not _touch_controls.enabled:
+			_touch_controls.reset_touches()
+		_refresh_hud(true)
+	)
+	btn_row.add_child(_btn_touch)
 
 	_btn_mute = Button.new()
-	_btn_mute.text = "SFX [M]"
+	_btn_mute.text = "SFX"
 	_btn_mute.pressed.connect(func(): _sfx.toggle_mute(); _refresh_hud(true))
 	btn_row.add_child(_btn_mute)
 
 	var btn_pause := Button.new()
-	btn_pause.text = "Pause [Esc]"
+	btn_pause.text = "Pause"
 	btn_pause.pressed.connect(func():
 		if _phase == Phase.PLAYING: _set_phase(Phase.PAUSED)
 		elif _phase == Phase.PAUSED: _set_phase(Phase.PLAYING)
@@ -1487,9 +1699,9 @@ func _build_ui() -> void:
 	btn_row.add_child(btn_pause)
 
 	var squad_panel := PanelContainer.new()
-	squad_panel.custom_minimum_size = Vector2(250, 0)
+	squad_panel.custom_minimum_size = Vector2(248, 0)
 	squad_panel.add_theme_stylebox_override("panel", _make_panel_style())
-	right_vbox.add_child(squad_panel)
+	_right_vbox.add_child(squad_panel)
 
 	var sv := VBoxContainer.new()
 	sv.add_theme_constant_override("separation", 5)
@@ -1508,10 +1720,11 @@ func _build_ui() -> void:
 	_lbl_power.add_theme_color_override("font_color", Color(0.99, 0.82, 0.30))
 	sh.add_child(_lbl_power)
 
-	_lbl_order = Label.new()
-	_lbl_order.add_theme_font_size_override("font_size", 11)
-	_lbl_order.add_theme_color_override("font_color", Color(0.35, 0.80, 0.98))
-	sv.add_child(_lbl_order)
+	_btn_order = Button.new()
+	_btn_order.text = "Squad: FOLLOW"
+	_btn_order.custom_minimum_size = Vector2(0, 28)
+	_btn_order.pressed.connect(_toggle_squad_order)
+	sv.add_child(_btn_order)
 
 	for _i in range(3):
 		var row_v := VBoxContainer.new()
@@ -1542,27 +1755,32 @@ func _build_ui() -> void:
 	_lbl_toasts.add_theme_color_override("font_color", Color(0.99, 0.92, 0.65))
 	bot_v.add_child(_lbl_toasts)
 
-	_lbl_prompt = Label.new()
-	_lbl_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_lbl_prompt.add_theme_font_size_override("font_size", 14)
-	_lbl_prompt.add_theme_color_override("font_color", Color(0.99, 0.86, 0.36))
-	bot_v.add_child(_lbl_prompt)
+	var prompt_center := CenterContainer.new()
+	prompt_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bot_v.add_child(prompt_center)
+
+	_btn_prompt = Button.new()
+	_btn_prompt.custom_minimum_size = Vector2(210, 34)
+	_btn_prompt.add_theme_font_size_override("font_size", 14)
+	_btn_prompt.add_theme_color_override("font_color", Color(0.99, 0.86, 0.36))
+	_btn_prompt.pressed.connect(_handle_interact)
+	prompt_center.add_child(_btn_prompt)
 
 	var hotbar_center := CenterContainer.new()
 	hotbar_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bot_v.add_child(hotbar_center)
 
-	var hotbar_panel := PanelContainer.new()
-	hotbar_panel.add_theme_stylebox_override("panel", _make_panel_style())
-	hotbar_center.add_child(hotbar_panel)
+	_hotbar_panel = PanelContainer.new()
+	_hotbar_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.08, 0.12, 0.86), Color(1, 1, 1, 0.16), 10))
+	hotbar_center.add_child(_hotbar_panel)
 
 	var hb_row := HBoxContainer.new()
-	hb_row.add_theme_constant_override("separation", 6)
-	hotbar_panel.add_child(hb_row)
+	hb_row.add_theme_constant_override("separation", 5)
+	_hotbar_panel.add_child(hb_row)
 
 	for i in range(GameConfig.WEAPON_ORDER.size()):
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(92, 48)
+		btn.custom_minimum_size = Vector2(74, 52)
 		var slot_idx := i
 		btn.pressed.connect(func(): _select_slot(slot_idx))
 		hb_row.add_child(btn)
@@ -1574,6 +1792,14 @@ func _build_ui() -> void:
 	_lbl_hint.add_theme_color_override("font_color", Color(0.75, 0.78, 0.84))
 	_lbl_hint.text = "[A/D] Move · [W/S] Climb/Jump · [LMB] Attack/Dig · [RMB] Quick-Dig · [E] Loot/Hatch/Rescue · [F] Squad · [R] Reload"
 	bot_v.add_child(_lbl_hint)
+
+	# Multi-touch iPad Controls Layer (auto-enabled on touch devices, toggleable via HUD button)
+	_touch_controls = TouchControls.new()
+	_touch_controls.enabled = _detect_touch_device()
+	_touch_controls.interact_pressed.connect(_handle_interact)
+	_touch_controls.reload_pressed.connect(_start_reload)
+	_ui_layer.add_child(_touch_controls)
+	_ui_layer.move_child(_touch_controls, _hud_container.get_index())
 
 	# Modal Backdrop
 	_modal_backdrop = ColorRect.new()
@@ -1610,6 +1836,10 @@ func _set_phase(p: Phase) -> void:
 	_phase = p
 	_mouse_down_l = false
 	_mouse_down_r = false
+	_touch_hover_valid = false
+	if _touch_controls != null:
+		_touch_controls.reset_touches()
+		_touch_controls.visible = (p == Phase.PLAYING)
 	_hud_container.visible = (p == Phase.PLAYING)
 	_modal_backdrop.visible = (p != Phase.PLAYING)
 	_rebuild_modal()
@@ -1650,7 +1880,8 @@ func _rebuild_modal() -> void:
 		body.text = (
 			"3D Blender + Godot Edition! Start underground with only a shovel. Tunnel through randomized soil and rock layers, "
 			+ "surface for food, medkits, wood, and ammo, uncover 6 weapon tiers, and rescue Shane, Dad, and Jim before Day 7 Extraction!\n\n"
-			+ "Controls: [A/D] Move · [W/S/Space] Climb & Jump · [L-Click] Dig or Attack · [R-Click] Quick-Dig · [E] Loot/Rescue/Hatch · [F] Squad · [G] Eat · [H] Medkit · [1-6] Weapons"
+			+ "iPad / Touch: Left stick Move & Climb · Tap earth to Dig or tap Zombies to Attack · Right buttons ATTACK (auto-aim), DIG, JUMP, ACTION & RLD · Tap Food, Med, Squad & Weapons on screen.\n"
+			+ "Desktop: [A/D] Move · [W/S/Space] Climb/Jump · [L-Click] Dig/Attack · [R-Click] Quick-Dig · [E] Interact · [F] Squad · [G/H] Food/Med · [1-6] Weapons"
 		)
 		if _save_data["best_days"] > 0:
 			body.text += "\n\nBest Run: %d Days · %d Kills · %dm Depth · %d Extractions" % [
@@ -1715,7 +1946,11 @@ func _refresh_hud(_force: bool) -> void:
 	_bar_hp.value = _p_hp
 	_lbl_hunger.text = "HUNGER: %d / %d" % [ceili(_p_hunger), int(_p_max_hunger)]
 	_bar_hunger.value = _p_hunger
-	_lbl_resources.text = "[G] Food %d   [H] Med %d   [E] Wood %d   Ammo %d" % [_p_food, _p_medkits, _p_wood, _p_ammo]
+	_btn_food.text = "Food %d" % _p_food
+	_btn_food.disabled = (_p_food <= 0)
+	_btn_med.text = "Med %d" % _p_medkits
+	_btn_med.disabled = (_p_medkits <= 0)
+	_lbl_resources.text = "Wood %d   |   Ammo %d" % [_p_wood, _p_ammo]
 
 	_lbl_day.text = ("ENDLESS DAY %d" % _day) if _endless_mode else ("DAY %d / 7" % _day)
 	var is_night := _day_time >= 0.65
@@ -1727,7 +1962,8 @@ func _refresh_hud(_force: bool) -> void:
 	if _extraction_active:
 		_lbl_extract.text = "HELIPAD ACTIVE! Hold zone: %d / 15s" % int(floor(_extraction_progress))
 
-	_btn_mute.text = "Muted [M]" if _sfx.muted else "SFX [M]"
+	_btn_touch.text = "Touch: ON" if _touch_controls.enabled else "Touch: OFF"
+	_btn_mute.text = "Muted" if _sfx.muted else "SFX"
 	var rescued := 0
 	for i in range(_companions.size()):
 		var c: Dictionary = _companions[i]
@@ -1744,15 +1980,25 @@ func _refresh_hud(_force: bool) -> void:
 			bar.max_value = c["max_hp"]
 			bar.value = c["hp"]
 	_lbl_power.text = "POWER x%d" % (1 + rescued)
-	_lbl_order.text = "[F] ORDER: %s" % ("FOLLOW JAYCE" if _squad_order == "follow" else "HOLD POSITION")
+	_btn_order.text = "Squad: %s" % ("FOLLOW" if _squad_order == "follow" else "HOLD")
 
 	var toast_lines: PackedStringArray = []
 	for t in _toasts:
 		toast_lines.append(t["text"])
 	_lbl_toasts.text = "\n".join(toast_lines)
 	var prompt := _get_interact_prompt()
-	_lbl_prompt.visible = prompt != ""
-	_lbl_prompt.text = prompt
+	_btn_prompt.visible = prompt != ""
+	_btn_prompt.text = prompt
+	_lbl_hint.visible = not _touch_controls.enabled
+
+	var active_def: Dictionary = GameConfig.WEAPONS[_active_weapon]
+	_touch_controls.interact_label = _short_interact_label(prompt)
+	_touch_controls.show_reload = (
+		active_def["category"] == "ranged"
+		and _reload_timer <= 0.0
+		and _p_ammo > 0
+		and int(_magazines[_active_weapon]) < int(active_def["mag_size"])
+	)
 
 	for i in range(GameConfig.WEAPON_ORDER.size()):
 		var wid: String = GameConfig.WEAPON_ORDER[i]
